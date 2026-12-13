@@ -346,10 +346,22 @@ def main():
     tfs = [str(t) for t in cfg["chart_timeframes"]]
     now = dt.datetime.now(IST).replace(tzinfo=None)
     st = load_state(); msgs = []; positions = []; errors = []
+    src = cfg.get("data_source", "yahoo")
+    if src == "fyers":
+        try:
+            fyers_client()
+            print("Fyers login OK")
+        except Exception as ex:
+            err = f"{type(ex).__name__}: {str(ex)[:300]}"
+            print("Fyers login FAILED ->", err)
+            hour_key = now.strftime("%Y-%m-%d %H")
+            if st.get("login_err_hour") != hour_key:
+                st["login_err_hour"] = hour_key
+                tg_send("⚠️ Fyers login nahi hua. Abhi NSE stocks Yahoo se scan ho rahe hain (Gold/Silver nahi).\nError: " + err)
+            src = "yahoo"
     lookback = dt.timedelta(days=3)          # itne purane naye signal bhi bhejo (agar pehle nahi gaye)
     for sym in syms:
         try:
-            src = cfg.get("data_source", "yahoo")
             frames = fyers_frames(sym, tfs, now) if src == "fyers" else yahoo_frames(sym, tfs, now)
             if not frames:
                 errors.append(sym); continue
@@ -370,7 +382,9 @@ def main():
                     msgs.append(f"{ICON[kind]} | {sym.split(':')[1]} | {TF_NAME.get(tf, tf)} | ₹{px:,.2f}"
                                 f"{' | ' + why if why else ''} | candle {bar_t.strftime('%d-%b' if tf in ('D','W') else '%d-%b %H:%M')} | Buy {nbl}/{ne} Sell {nbs}/{ne}")
         except Exception as ex:
-            errors.append(f"{sym} ({type(ex).__name__})")
+            errors.append(f"{sym} ({type(ex).__name__}: {str(ex)[:80]})")
+            if len(errors) <= 3:
+                import traceback; traceback.print_exc()
     if msgs:
         tg_send("📡 Algo Lab Screener\n" + "\n".join(msgs) + "\n\n(Signal candle close par; entry agli candle ke open par)")
     summ = cfg.get("telegram", {}).get("send_positions_summary_at", "")
@@ -380,6 +394,10 @@ def main():
             st["summary_day"] = now.date().isoformat()
             tg_send("📋 Chalu positions (" + now.strftime("%d-%b") + ")\n" + ("\n".join(positions) if positions else "Koi nahi")
                     + (("\n\n⚠️ Data nahi mila: " + ", ".join(errors[:30])) if errors else ""))
+    real_err = [e for e in errors if not (src == "yahoo" and e.startswith("MCX:"))]
+    if len(real_err) > max(5, len(syms) // 3) and st.get("err_day") != now.date().isoformat():
+        st["err_day"] = now.date().isoformat()
+        tg_send(f"⚠️ {len(real_err)} / {len(syms)} symbols ka data nahi mila.\nPehle kuch: " + "; ".join(real_err[:3]))
     save_state(st)
     print(f"done: {len(syms)} symbols, {len(msgs)} new signals, {len(errors)} errors")
 
