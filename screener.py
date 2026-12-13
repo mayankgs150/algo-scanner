@@ -276,16 +276,45 @@ def fyers_symbol(sym):
     if ex == "NSE": return f"NSE:{s.replace('_', '&')}-EQ"
     return sym
 
+_calls = []
+def _throttle():
+    # Fyers limit: ~10/sec, 200/min. Hum 140/min se kam rakhte hain.
+    while True:
+        t = time.time()
+        while _calls and t - _calls[0] > 60: _calls.pop(0)
+        if len(_calls) < 140 and (not _calls or t - _calls[-1] >= 0.25): break
+        time.sleep(0.25 if len(_calls) < 140 else 60 - (t - _calls[0]) + 0.5)
+    _calls.append(time.time())
+
+FY_ERRS = []
+def _fy_history(fy, q):
+    for attempt in range(4):
+        _throttle()
+        try:
+            r = fy.history(q)
+        except Exception as ex:
+            r = {"s": "error", "message": str(ex)}
+        if isinstance(r, dict) and r.get("s") == "ok":
+            return r.get("candles", [])
+        if isinstance(r, dict) and r.get("s") == "no_data":
+            return []
+        msg = str(r.get("message", r) if isinstance(r, dict) else r)
+        if len(FY_ERRS) < 5: FY_ERRS.append(f"{q['symbol']} {q['resolution']}: {msg[:120]}")
+        if any(k in msg.lower() for k in ("limit", "429", "too many", "throttl")):
+            time.sleep(65)   # minute limit khatam hone do
+        else:
+            time.sleep(2)
+    return []
+
 def fyers_hist(fsym, res, days):
     fy = fyers_client(); out = []
     end = dt.datetime.now(IST).date(); chunk = 99 if res != "D" else 365
     start = end - dt.timedelta(days=days)
     while start < end:
         stop = min(start + dt.timedelta(days=chunk), end)
-        r = fy.history({"symbol": fsym, "resolution": res, "date_format": "1",
-                        "range_from": start.isoformat(), "range_to": stop.isoformat(), "cont_flag": "1"})
-        out += r.get("candles", []) if isinstance(r, dict) else []
-        start = stop + dt.timedelta(days=1); time.sleep(0.35)
+        out += _fy_history(fy, {"symbol": fsym, "resolution": res, "date_format": "1",
+                                "range_from": start.isoformat(), "range_to": stop.isoformat(), "cont_flag": "1"})
+        start = stop + dt.timedelta(days=1)
     if not out: return pd.DataFrame()
     d = pd.DataFrame(out, columns=["t", "open", "high", "low", "close", "volume"]).drop_duplicates("t")
     d.index = pd.to_datetime(d.t, unit="s", utc=True).dt.tz_convert(IST).dt.tz_localize(None)
@@ -294,7 +323,7 @@ def fyers_hist(fsym, res, days):
 def fyers_frames(sym, tfs, now):
     fsym = fyers_symbol(sym); frames = {}
     for tf in set(tfs) | {"D"}:
-        days = {"15": 60, "60": 300, "D": 900}.get(tf)
+        days = {"15": 60, "60": 198, "D": 730}.get(tf)
         if days is None: continue
         d = fyers_hist(fsym, tf, days)
         if d.empty: return None
@@ -363,6 +392,8 @@ def main():
     for sym in syms:
         try:
             frames = fyers_frames(sym, tfs, now) if src == "fyers" else yahoo_frames(sym, tfs, now)
+            if not frames and src == "fyers" and sym.startswith("NSE:"):
+                frames = yahoo_frames(sym, tfs, now)   # Fyers se na mile to Yahoo se
             if not frames:
                 errors.append(sym); continue
             frames = finish_frames(frames, tfs, now, sym.startswith("MCX:"))
@@ -379,14 +410,13 @@ def main():
                     if key in st["sent"]: continue
                     st["sent"][key] = now.isoformat()
                     px = ch.close.iloc[i]
-                    msgs.append(f"{ICON[kind]} | {sym.split(':')[1]} | {TF_NAME.get(tf, tf)} | ₹{px:,.2f}"
-                                f"{' | ' + why if why else ''} | candle {bar_t.strftime('%d-%b' if tf in ('D','W') else '%d-%b %H:%M')} | Buy {nbl}/{ne} Sell {nbs}/{ne}")
+                    msgs.append(f"{ICON[kind]} | {sym.split(':')[1]} | {TF_NAME.get(tf, tf)} | ₹{px:,.2f} | {bar_t.strftime('%d-%b' if tf in ('D','W') else '%d-%b %H:%M')}")
         except Exception as ex:
             errors.append(f"{sym} ({type(ex).__name__}: {str(ex)[:80]})")
             if len(errors) <= 3:
                 import traceback; traceback.print_exc()
     if msgs:
-        tg_send("📡 Algo Lab Screener\n" + "\n".join(msgs) + "\n\n(Signal candle close par; entry agli candle ke open par)")
+        tg_send("\n".join(msgs))
     summ = cfg.get("telegram", {}).get("send_positions_summary_at", "")
     if summ:
         hh, mm = map(int, summ.split(":"))
@@ -397,8 +427,10 @@ def main():
     real_err = [e for e in errors if not (src == "yahoo" and e.startswith("MCX:"))]
     if len(real_err) > max(5, len(syms) // 3) and st.get("err_day") != now.date().isoformat():
         st["err_day"] = now.date().isoformat()
-        tg_send(f"⚠️ {len(real_err)} / {len(syms)} symbols ka data nahi mila.\nPehle kuch: " + "; ".join(real_err[:3]))
+        tg_send(f"⚠️ {len(real_err)} / {len(syms)} symbols ka data nahi mila.\nPehle kuch: " + "; ".join(real_err[:3])
+                + (("\nFyers ne kaha: " + " | ".join(FY_ERRS[:2])) if FY_ERRS else ""))
     save_state(st)
+    if FY_ERRS: print("Fyers errors:", FY_ERRS)
     print(f"done: {len(syms)} symbols, {len(msgs)} new signals, {len(errors)} errors")
 
 if __name__ == "__main__":
