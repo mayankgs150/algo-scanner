@@ -4,7 +4,7 @@
 #  tf: "" = chart ka timeframe,  "15", "60", "D", "W"
 # ═══════════════════════════════════════════════════════════════
 
-data_source: yahoo          # yahoo (bina login, MCX nahi) ya fyers (login ke saath, MCX bhi)
+data_source: fyers          # yahoo (bina login, MCX nahi) ya fyers (login ke saath, MCX bhi)
 chart_timeframes: ["15", "60", "D"]   # kin timeframes par scan karna hai
 symbols_file: symbols.txt
 
