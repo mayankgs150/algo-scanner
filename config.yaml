@@ -1,0 +1,44 @@
+# ═══════════════════════════════════════════════════════════════
+#  ALGO LAB SCREENER - settings (TradingView Algo Lab jaisi hi)
+#  Role: Off / Entry / Exit / Entry + Exit
+#  tf: "" = chart ka timeframe,  "15", "60", "D", "W"
+# ═══════════════════════════════════════════════════════════════
+
+data_source: yahoo          # yahoo (bina login, MCX nahi) ya fyers (login ke saath, MCX bhi)
+chart_timeframes: ["15", "60", "D"]   # kin timeframes par scan karna hai
+symbols_file: symbols.txt
+
+general:
+  direction: Both           # Long only / Short only / Both
+  entry_logic: ALL          # ALL / At least N
+  min_agree: 2
+  exit_logic: ANY           # ANY / ALL
+  confirmed: true           # bade TF: sirf band candle (no repaint)
+  wait_fresh: true          # exit ke baad naye signal ka intezaar
+  sl_pct: 0                 # 0 = off
+  tp_pct: 0
+  trail_pct: 0
+
+rsi:
+  - {role: "Off", tf: "", len: 14, mode: "Above level", level: 50, ma: 9}
+  - {role: "Off", tf: "", len: 14, mode: "Above level", level: 50, ma: 9}
+  - {role: "Off", tf: "", len: 14, mode: "Above level", level: 50, ma: 9}
+  - {role: "Entry + Exit", tf: "W", len: 10, mode: "Above level & MA", level: 44, ma: 18}   # RSI 4
+
+dmi:
+  - {role: "Off", tf: "120", di: 27, adx: 31, min: 12, use_dx: true, exit_rule: "-DI > +DI"}
+  - {role: "Off", tf: "30", di: 18, adx: 20, min: 12, use_dx: false, exit_rule: "+DI < ADX & DX < ADX"}
+  - {role: "Off", tf: "", di: 14, adx: 14, min: 20, use_dx: false, exit_rule: "-DI > +DI"}
+  - {role: "Off", tf: "", di: 14, adx: 14, min: 20, use_dx: false, exit_rule: "-DI > +DI"}
+
+ema:
+  - {role: "Off", tf: "10", fast: 30, slow: 50, px: false}
+  - {role: "Off", tf: "", fast: 9, slow: 21, px: false}
+  - {role: "Off", tf: "", fast: 20, slow: 50, px: false}
+  - {role: "Entry", tf: "D", fast: 1, slow: 25, px: false}                                   # EMA 4
+
+flow:   {role: "Entry", tf: "W", len: 15, vol: 0.3, rng: 0.3, exit: 0.8}
+engine: {role: "Entry + Exit", tf: "W", len: 1}
+
+telegram:
+  send_positions_summary_at: "15:40"   # roz is time par chalu positions ki list (IST). "" = band

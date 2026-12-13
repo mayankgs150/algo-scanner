@@ -1,0 +1,7 @@
+pandas
+numpy
+pyyaml
+requests
+yfinance
+fyers-apiv3
+pyotp
