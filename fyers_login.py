@@ -9,7 +9,7 @@ code me ya chat me KABHI nahi.  Zaroori secrets:
   FYERS_REDIRECT  (app ka redirect URL, jaise https://trade.fyers.in/api-login/redirect-uri/index.html)
 Note: ye Fyers ke login steps ko automate karta hai; Fyers kabhi apna login badle to ise update karna padega.
 """
-import os, base64, requests, pyotp
+import os, time, base64, requests, pyotp
 from urllib.parse import urlparse, parse_qs
 
 def _b64(s): return base64.b64encode(str(s).encode()).decode()
@@ -28,8 +28,20 @@ def get_access_token():
     secret, redirect = os.environ["FYERS_SECRET"], os.environ["FYERS_REDIRECT"]
     s = requests.Session()
     r1 = _need(s.post("https://api-t2.fyers.in/vagator/v2/send_login_otp_v2", json={"fy_id": _b64(fy_id), "app_id": "2"}).json(), "request_key", "1-client id (FYERS_ID)")
-    r2 = _need(s.post("https://api-t2.fyers.in/vagator/v2/verify_otp",
-                json={"request_key": r1["request_key"], "otp": pyotp.TOTP(totp_key.replace(" ", "").upper()).now()}).json(), "request_key", "2-TOTP (FYERS_TOTP_KEY)")
+    totp = pyotp.TOTP(totp_key.replace(" ", "").upper())
+    # Code ke 30 sec me se kam se kam 8 sec bache hon; warna agla code aane do
+    left = 30 - (time.time() % 30)
+    if left < 8: time.sleep(left + 1)
+    r2 = None
+    for attempt in range(3):
+        code = totp.now()
+        r2 = s.post("https://api-t2.fyers.in/vagator/v2/verify_otp",
+                    json={"request_key": r1["request_key"], "otp": code}).json()
+        if r2.get("request_key"): break
+        # Galat bataya: shayad ye code pehle use ho chuka. Agla 30-sec code aane tak ruko, naya request_key lo
+        time.sleep(30 - (time.time() % 30) + 2)
+        r1 = _need(s.post("https://api-t2.fyers.in/vagator/v2/send_login_otp_v2", json={"fy_id": _b64(fy_id), "app_id": "2"}).json(), "request_key", "1-client id (FYERS_ID)")
+    r2 = _need(r2, "request_key", "2-TOTP (FYERS_TOTP_KEY)")
     r3 = _need(s.post("https://api-t2.fyers.in/vagator/v2/verify_pin_v2",
                 json={"request_key": r2["request_key"], "identity_type": "pin", "identifier": _b64(pin)}).json(), "access_token", "3-PIN (FYERS_PIN)")
     bearer = r3["data"]["access_token"]
