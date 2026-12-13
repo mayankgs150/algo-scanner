@@ -230,6 +230,9 @@ def mark_closed(df, tf, now):
         return df
     mins = int(tf)
     end = df["start"] + pd.to_timedelta(mins, unit="m")
+    # din ki aakhri candle market band hote hi (3:30 / MCX 11:30) close maani jaaye
+    close_t = pd.Timedelta(hours=23, minutes=30) if df.attrs.get("mcx", False) else pd.Timedelta(hours=15, minutes=30)
+    end = end.where(end <= df["start"].dt.normalize() + close_t, df["start"].dt.normalize() + close_t)
     return df[end <= now]
 
 def yahoo_frames(sym, tfs, now):
@@ -278,12 +281,12 @@ def fyers_symbol(sym):
 
 _calls = []
 def _throttle():
-    # Fyers limit: ~10/sec, 200/min. Hum 140/min se kam rakhte hain.
+    # Fyers Standard plan limit: 50/min. Hum 45/min rakhte hain.
     while True:
         t = time.time()
         while _calls and t - _calls[0] > 60: _calls.pop(0)
-        if len(_calls) < 140 and (not _calls or t - _calls[-1] >= 0.25): break
-        time.sleep(0.25 if len(_calls) < 140 else 60 - (t - _calls[0]) + 0.5)
+        if len(_calls) < 45 and (not _calls or t - _calls[-1] >= 0.25): break
+        time.sleep(0.25 if len(_calls) < 45 else 60 - (t - _calls[0]) + 0.5)
     _calls.append(time.time())
 
 FY_ERRS = []
@@ -321,14 +324,23 @@ def fyers_hist(fsym, res, days):
     return d.drop(columns="t").sort_index()
 
 def fyers_frames(sym, tfs, now):
+    # Sirf 2 request per stock: 15 min (90 din) + Daily (1 saal).
+    # 1 ghanta = 15 min candles jod kar; Weekly = Daily se (finish_frames me).
     fsym = fyers_symbol(sym); frames = {}
-    for tf in set(tfs) | {"D"}:
-        days = {"15": 60, "60": 198, "D": 730}.get(tf)
-        if days is None: continue
-        d = fyers_hist(fsym, tf, days)
-        if d.empty: return None
-        if tf == "D": d.index = d.index.normalize()
-        frames[tf] = d
+    need15 = any(t in ("15", "60") for t in tfs)
+    if need15:
+        m15 = fyers_hist(fsym, "15", 90)
+        if m15.empty: return None
+        if "15" in tfs: frames["15"] = m15
+        if "60" in tfs:
+            off = "0min" if sym.startswith("MCX:") else "15min"
+            h = m15.resample("60min", offset=off, label="left", closed="left").agg(
+                {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}).dropna()
+            frames["60"] = h
+    d = fyers_hist(fsym, "D", 365)
+    if d.empty: return None
+    d.index = d.index.normalize()
+    frames["D"] = d
     return frames
 
 def finish_frames(frames, tfs, now, mcx):
