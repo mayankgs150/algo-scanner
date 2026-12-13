@@ -1,7 +1,9 @@
 name: Algo Lab Screener
 on:
   schedule:
-    - cron: "1,16,31,46 3-18 * * 1-5"
+        - cron: "31,46 3 * * 1-5"
+    - cron: "1,16,31,46 4-9 * * 1-5"
+    - cron: "1,16,31 10 * * 1-5"
   workflow_dispatch: {}
 permissions:
   contents: write
