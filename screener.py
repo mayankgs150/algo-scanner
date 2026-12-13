@@ -94,11 +94,11 @@ def tf_minutes(tf):
 def align(chart, htf_df, vals, same_tf, confirmed):
     """Pine: request.security(tf, expr[1], lookahead_on) jaisa. Chart ke har bar par us HTF ki value."""
     v = vals.copy()
-    v["_start"] = htf_df["start"].values
+    v["_start"] = pd.to_datetime(htf_df["start"].values).astype("datetime64[ns]")
     if not same_tf and confirmed:
         cols = [c for c in v.columns if c != "_start"]
         v[cols] = v[cols].shift(1)                     # pichhli BAND HTF candle
-    left = pd.DataFrame({"_start": chart["start"].values})
+    left = pd.DataFrame({"_start": pd.to_datetime(chart["start"].values).astype("datetime64[ns]")})
     out = pd.merge_asof(left.sort_values("_start"), v.sort_values("_start"), on="_start", direction="backward")
     out.index = chart.index
     return out.drop(columns="_start")
@@ -305,6 +305,7 @@ def fyers_frames(sym, tfs, now):
 def finish_frames(frames, tfs, now, mcx):
     for tf, d in list(frames.items()):
         d = d.copy(); d.attrs["mcx"] = mcx
+        d.index = pd.DatetimeIndex(d.index).tz_localize(None).astype("datetime64[ns]") if getattr(d.index, "tz", None) is None else pd.DatetimeIndex(d.index).tz_convert(IST).tz_localize(None).astype("datetime64[ns]")
         d["start"] = d.index
         frames[tf] = mark_closed(d, tf, now)
     dd = frames["D"]
