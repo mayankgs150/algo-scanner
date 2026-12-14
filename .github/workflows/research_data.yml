@@ -1,0 +1,35 @@
+name: Research Data Download
+on:
+  workflow_dispatch: {}          # sirf haath se chalana (raat ko / market ke baad)
+permissions:
+  contents: write
+concurrency: { group: screener, cancel-in-progress: false }   # screener ke saath ek waqt par na chale
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: "pip" }
+      - run: pip install -r requirements.txt
+      - name: Download data from Fyers
+        env:
+          FYERS_ID: ${{ secrets.FYERS_ID }}
+          FYERS_PIN: ${{ secrets.FYERS_PIN }}
+          FYERS_TOTP_KEY: ${{ secrets.FYERS_TOTP_KEY }}
+          FYERS_APP_ID: ${{ secrets.FYERS_APP_ID }}
+          FYERS_SECRET: ${{ secrets.FYERS_SECRET }}
+          FYERS_REDIRECT: ${{ secrets.FYERS_REDIRECT }}
+        run: python fetch_data.py
+      - name: Save data to research-data branch
+        run: |
+          git config user.name "screener-bot"
+          git config user.email "bot@users.noreply.github.com"
+          mkdir -p /tmp/keep && mv data /tmp/keep/
+          git checkout --orphan research-data
+          git rm -rf -q .
+          mv /tmp/keep/data .
+          git add data
+          git commit -q -m "research data"
+          git push -f origin research-data
